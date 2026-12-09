@@ -3,7 +3,7 @@ name: Build Pocket Vice APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ develop ]
 
 jobs:
   build:
