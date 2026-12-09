@@ -1,0 +1,358 @@
+diff --git a/catroid/src/main/java/org/catrobat/catroid/stage/PocketVice3DRenderer.java b/catroid/src/main/java/org/catrobat/catroid/stage/PocketVice3DRenderer.java
+new file mode 100644
+index 0000000..4f37e39
+--- /dev/null
++++ b/catroid/src/main/java/org/catrobat/catroid/stage/PocketVice3DRenderer.java
+@@ -0,0 +1,140 @@
++/*
++ * Pocket Vice: an experimental 3D renderer for Catroid.
++ * Copyright (C) 2026 Pocket Vice contributors.
++ *
++ * This program is free software: you can redistribute it and/or modify
++ * it under the terms of the GNU Affero General Public License as
++ * published by the Free Software Foundation, either version 3 of the
++ * License, or (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
++ * GNU Affero General Public License for more details.
++ */
++package org.catrobat.catroid.stage;
++
++import com.badlogic.gdx.Gdx;
++import com.badlogic.gdx.graphics.Color;
++import com.badlogic.gdx.graphics.GL20;
++import com.badlogic.gdx.graphics.PerspectiveCamera;
++import com.badlogic.gdx.graphics.VertexAttributes;
++import com.badlogic.gdx.graphics.g3d.Environment;
++import com.badlogic.gdx.graphics.g3d.Material;
++import com.badlogic.gdx.graphics.g3d.Model;
++import com.badlogic.gdx.graphics.g3d.ModelBatch;
++import com.badlogic.gdx.graphics.g3d.ModelInstance;
++import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
++import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight;
++import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
++import com.badlogic.gdx.math.Vector3;
++import com.badlogic.gdx.utils.BufferUtils;
++
++import java.nio.IntBuffer;
++
++/**
++ * Minimal libGDX 3D preview renderer used by Pocket Vice's first engine prototype.
++ * All methods that touch libGDX/OpenGL resources must be called on the GL thread.
++ */
++public final class PocketVice3DRenderer {
++
++	private static final float CAMERA_FIELD_OF_VIEW = 67f;
++	private static final float CUBE_SIZE = 1.5f;
++	private static final float ROTATION_SPEED_Y = 45f;
++	private static final float ROTATION_SPEED_X = 27f;
++
++	private final ModelBatch modelBatch;
++	private final Model cubeModel;
++	private final ModelInstance cubeInstance;
++	private final Environment environment;
++	private final PerspectiveCamera camera;
++	private final IntBuffer previousViewport = BufferUtils.newIntBuffer(4);
++
++	private boolean disposed;
++
++	public PocketVice3DRenderer(int width, int height) {
++		int safeWidth = Math.max(1, width);
++		int safeHeight = Math.max(1, height);
++
++		modelBatch = new ModelBatch();
++		cubeModel = new ModelBuilder().createBox(
++				CUBE_SIZE,
++				CUBE_SIZE,
++				CUBE_SIZE,
++				new Material(ColorAttribute.createDiffuse(new Color(0.24f, 0.58f, 0.96f, 1f))),
++				VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal
++		);
++		cubeInstance = new ModelInstance(cubeModel);
++
++		environment = new Environment();
++		environment.set(ColorAttribute.createAmbientLight(0.62f, 0.62f, 0.62f, 1f));
++		environment.add(new DirectionalLight().set(0.92f, 0.92f, 0.92f, -1f, -0.8f, -0.25f));
++
++		camera = new PerspectiveCamera(CAMERA_FIELD_OF_VIEW, safeWidth, safeHeight);
++		camera.position.set(3.2f, 2.8f, 3.2f);
++		camera.lookAt(Vector3.Zero);
++		camera.near = 0.1f;
++		camera.far = 100f;
++		camera.update();
++	}
++
++	/** Draws the rotating cube over the existing Catroid 2D stage. */
++	public void render(float deltaTime, int width, int height) {
++		if (disposed) {
++			return;
++		}
++
++		resize(width, height);
++		float safeDeltaTime = Math.max(0f, Math.min(deltaTime, 0.1f));
++		cubeInstance.transform.rotate(Vector3.Y, ROTATION_SPEED_Y * safeDeltaTime);
++		cubeInstance.transform.rotate(Vector3.X, ROTATION_SPEED_X * safeDeltaTime);
++
++		previousViewport.clear();
++		Gdx.gl.glGetIntegerv(GL20.GL_VIEWPORT, previousViewport);
++		int oldX = previousViewport.get(0);
++		int oldY = previousViewport.get(1);
++		int oldWidth = previousViewport.get(2);
++		int oldHeight = previousViewport.get(3);
++
++		boolean depthTestWasEnabled = Gdx.gl.glIsEnabled(GL20.GL_DEPTH_TEST);
++		try {
++			Gdx.gl.glViewport(0, 0, Math.max(1, width), Math.max(1, height));
++			Gdx.gl.glDepthMask(true);
++			Gdx.gl.glClear(GL20.GL_DEPTH_BUFFER_BIT);
++			Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
++
++			modelBatch.begin(camera);
++			try {
++				modelBatch.render(cubeInstance, environment);
++			} finally {
++				modelBatch.end();
++			}
++		} finally {
++			Gdx.gl.glDepthMask(true);
++			if (depthTestWasEnabled) {
++				Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
++			} else {
++				Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
++			}
++			Gdx.gl.glViewport(oldX, oldY, oldWidth, oldHeight);
++		}
++	}
++
++	public void resize(int width, int height) {
++		if (disposed) {
++			return;
++		}
++		camera.viewportWidth = Math.max(1, width);
++		camera.viewportHeight = Math.max(1, height);
++		camera.update();
++	}
++
++	public void dispose() {
++		if (disposed) {
++			return;
++		}
++		modelBatch.dispose();
++		cubeModel.dispose();
++		disposed = true;
++	}
++}
+diff --git a/catroid/src/main/java/org/catrobat/catroid/stage/StageLifeCycleController.java b/catroid/src/main/java/org/catrobat/catroid/stage/StageLifeCycleController.java
+index 42b30cc..9a338e5 100644
+--- a/catroid/src/main/java/org/catrobat/catroid/stage/StageLifeCycleController.java
++++ b/catroid/src/main/java/org/catrobat/catroid/stage/StageLifeCycleController.java
+@@ -100,6 +100,8 @@ public final class StageLifeCycleController {
+ 
+ 		stageActivity.configuration = new AndroidApplicationConfiguration();
+ 		stageActivity.configuration.r = stageActivity.configuration.g = stageActivity.configuration.b = stageActivity.configuration.a = 8;
++		// Pocket Vice's optional 3D preview needs a depth buffer for correct face occlusion.
++		stageActivity.configuration.depth = 16;
+ 		if (ProjectManager.getInstance().getCurrentProject().isCastProject()) {
+ 			stageActivity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+ 			stageActivity.setContentView(R.layout.activity_stage_gamepad);
+diff --git a/catroid/src/main/java/org/catrobat/catroid/stage/StageListener.java b/catroid/src/main/java/org/catrobat/catroid/stage/StageListener.java
+index 5294eef..e6c8426 100644
+--- a/catroid/src/main/java/org/catrobat/catroid/stage/StageListener.java
++++ b/catroid/src/main/java/org/catrobat/catroid/stage/StageListener.java
+@@ -136,6 +136,8 @@ public class StageListener implements ApplicationListener {
+ 	private Passepartout passepartout;
+ 	private Viewport viewPort;
+ 	public ShapeRenderer shapeRenderer;
++	private volatile boolean pocketVice3DPreviewEnabled = false;
++	private PocketVice3DRenderer pocketVice3DRenderer;
+ 	private PenActor penActor;
+ 	private PlotActor plotActor;
+ 	public EmbroideryPatternManager embroideryPatternManager;
+@@ -679,6 +681,13 @@ public class StageListener implements ApplicationListener {
+ 			physicsWorld.render(camera.combined);
+ 		}
+ 
++		if (pocketVice3DPreviewEnabled && !finished) {
++			if (pocketVice3DRenderer == null) {
++				pocketVice3DRenderer = new PocketVice3DRenderer(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
++			}
++			pocketVice3DRenderer.render(Gdx.graphics.getDeltaTime(), Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
++		}
++
+ 		if (makeTestPixels) {
+ 			testPixels = ScreenUtils.getFrameBufferPixels(testX, testY, testWidth, testHeight, false);
+ 			makeTestPixels = false;
+@@ -740,6 +749,18 @@ public class StageListener implements ApplicationListener {
+ 
+ 	@Override
+ 	public void resize(int width, int height) {
++		if (pocketVice3DRenderer != null) {
++			pocketVice3DRenderer.resize(width, height);
++		}
++	}
++
++	/** Enables or disables the experimental Pocket Vice 3D preview. Call on the GL thread when possible. */
++	public void setPocketVice3DPreviewEnabled(boolean enabled) {
++		pocketVice3DPreviewEnabled = enabled;
++	}
++
++	public boolean isPocketVice3DPreviewEnabled() {
++		return pocketVice3DPreviewEnabled;
+ 	}
+ 
+ 	@Override
+@@ -748,6 +769,10 @@ public class StageListener implements ApplicationListener {
+ 			this.finish();
+ 		}
+ 		disposeStageButKeepActors();
++		if (pocketVice3DRenderer != null) {
++			pocketVice3DRenderer.dispose();
++			pocketVice3DRenderer = null;
++		}
+ 		font.dispose();
+ 		axes.dispose();
+ 
+diff --git a/catroid/src/main/java/org/catrobat/catroid/ui/dialogs/StageDialog.java b/catroid/src/main/java/org/catrobat/catroid/ui/dialogs/StageDialog.java
+index 1d47002..2553dcb 100644
+--- a/catroid/src/main/java/org/catrobat/catroid/ui/dialogs/StageDialog.java
++++ b/catroid/src/main/java/org/catrobat/catroid/ui/dialogs/StageDialog.java
+@@ -87,7 +87,9 @@ public class StageDialog extends Dialog implements View.OnClickListener {
+ 		((Button) findViewById(R.id.stage_dialog_button_continue)).setOnClickListener(this);
+ 		((Button) findViewById(R.id.stage_dialog_button_restart)).setOnClickListener(this);
+ 		((Button) findViewById(R.id.stage_dialog_button_toggle_axes)).setOnClickListener(this);
++		((Button) findViewById(R.id.stage_dialog_button_toggle_3d_preview)).setOnClickListener(this);
+ 		((Button) findViewById(R.id.stage_dialog_button_screenshot)).setOnClickListener(this);
++		update3DPreviewButton();
+ 		if (stageActivity.isResizePossible()) {
+ 			((ImageButton) findViewById(R.id.stage_dialog_button_maximize)).setOnClickListener(this);
+ 		} else {
+@@ -98,6 +100,7 @@ public class StageDialog extends Dialog implements View.OnClickListener {
+ 	@Override
+ 	public void show() {
+ 		super.show();
++		update3DPreviewButton();
+ 		if (stageListener.embroideryPatternManager != null && stageListener.embroideryPatternManager.validPatternExists()) {
+ 			(findViewById(R.id.stage_layout_linear_share)).setVisibility(View.VISIBLE);
+ 			(findViewById(R.id.stage_dialog_button_share)).setOnClickListener(this);
+@@ -121,6 +124,9 @@ public class StageDialog extends Dialog implements View.OnClickListener {
+ 			case R.id.stage_dialog_button_toggle_axes:
+ 				toggleAxes();
+ 				break;
++			case R.id.stage_dialog_button_toggle_3d_preview:
++				toggle3DPreview();
++				break;
+ 			case R.id.stage_dialog_button_maximize:
+ 				stageListener.toggleScreenMode();
+ 				break;
+@@ -226,6 +232,21 @@ public class StageDialog extends Dialog implements View.OnClickListener {
+ 		StageLifeCycleController.stageResume(stageActivity);
+ 	}
+ 
++	private void toggle3DPreview() {
++		boolean enabled = !stageListener.isPocketVice3DPreviewEnabled();
++		stageListener.setPocketVice3DPreviewEnabled(enabled);
++		update3DPreviewButton();
++	}
++
++	private void update3DPreviewButton() {
++		Button previewButton = (Button) findViewById(R.id.stage_dialog_button_toggle_3d_preview);
++		if (previewButton != null) {
++			previewButton.setText(stageListener.isPocketVice3DPreviewEnabled()
++					? R.string.stage_dialog_3d_preview_off
++					: R.string.stage_dialog_3d_preview_on);
++		}
++	}
++
+ 	private void toggleAxes() {
+ 		Button axesToggleButton = (Button) findViewById(R.id.stage_dialog_button_toggle_axes);
+ 		if (stageListener.axesOn) {
+diff --git a/catroid/src/main/res/drawable/stage_dialog_button_3d.xml b/catroid/src/main/res/drawable/stage_dialog_button_3d.xml
+new file mode 100644
+index 0000000..1a6d695
+--- /dev/null
++++ b/catroid/src/main/res/drawable/stage_dialog_button_3d.xml
+@@ -0,0 +1,20 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="40dp"
++    android:height="40dp"
++    android:viewportWidth="48"
++    android:viewportHeight="48">
++    <path
++        android:fillColor="@android:color/transparent"
++        android:strokeColor="@color/project_icons"
++        android:strokeWidth="3"
++        android:strokeLineJoin="round"
++        android:strokeLineCap="round"
++        android:pathData="M24,5 L41,14.5 L24,24 L7,14.5 Z M7,14.5 L7,33.5 L24,43 L24,24 M41,14.5 L41,33.5 L24,43" />
++    <path
++        android:fillColor="@android:color/transparent"
++        android:strokeColor="@color/project_icons"
++        android:strokeWidth="3"
++        android:strokeLineJoin="round"
++        android:pathData="M24,24 L24,43" />
++</vector>
+diff --git a/catroid/src/main/res/layout/dialog_stage.xml b/catroid/src/main/res/layout/dialog_stage.xml
+index 37ad96a..0afded9 100644
+--- a/catroid/src/main/res/layout/dialog_stage.xml
++++ b/catroid/src/main/res/layout/dialog_stage.xml
+@@ -84,6 +84,14 @@
+             android:text="@string/stage_dialog_screenshot"
+             android:textColor="@color/accent" />
+ 
++        <Button
++            android:id="@+id/stage_dialog_button_toggle_3d_preview"
++            style="@style/StageButton"
++            android:drawableTop="@drawable/stage_dialog_button_3d"
++            android:drawableTint="@drawable/stage_dialog_color_selector"
++            android:text="@string/stage_dialog_3d_preview_on"
++            android:textColor="@color/accent" />
++
+         <Button
+             android:id="@+id/stage_dialog_button_toggle_axes"
+             style="@style/StageButton"
+diff --git a/catroid/src/main/res/values/strings.xml b/catroid/src/main/res/values/strings.xml
+index 7ed822e..6c7fdb4 100644
+--- a/catroid/src/main/res/values/strings.xml
++++ b/catroid/src/main/res/values/strings.xml
+@@ -913,6 +913,8 @@
+     <string formatted="false" name="stage_dialog_restart">Restart</string>
+     <string formatted="false" name="stage_dialog_axes_on">Axes on</string>
+     <string formatted="false" name="stage_dialog_axes_off">Axes off</string>
++    <string formatted="false" name="stage_dialog_3d_preview_on">3D preview on</string>
++    <string formatted="false" name="stage_dialog_3d_preview_off">3D preview off</string>
+     <string formatted="false" name="stage_dialog_maximize">Maximize/\nstretch</string>
+     <string formatted="false" name="stage_dialog_screenshot">Preview</string>
+     <string formatted="false" name="stage_dialog_embroidery">Embroidery</string>
+diff --git a/docs/POCKET_VICE_3D_PROTOTYPE.md b/docs/POCKET_VICE_3D_PROTOTYPE.md
+new file mode 100644
+index 0000000..832e7e2
+--- /dev/null
++++ b/docs/POCKET_VICE_3D_PROTOTYPE.md
+@@ -0,0 +1,24 @@
++# Pocket Vice 3D prototype
++
++This change adds the first isolated 3D-rendering prototype to the Catroid-based Pocket Vice fork.
++
++## What is included
++
++- `PocketVice3DRenderer` creates a lit 3D cube with a perspective camera using the libGDX 3D API already provided by the project dependency.
++- The cube rotates while the preview is enabled.
++- The existing 2D stage remains in place and is rendered underneath the 3D preview.
++- The stage pause menu contains a `3D preview on/off` button.
++- The Android OpenGL surface requests a 16-bit depth buffer so 3D faces can be depth-tested correctly.
++- The renderer is created lazily on the GL thread and its GPU resources are disposed with the stage.
++
++## How to try it
++
++1. Build and install the Android app as usual.
++2. Open any project and start its stage.
++3. Open the stage pause menu.
++4. Tap `3D preview on`. A blue rotating cube should appear over the current 2D scene.
++5. Tap `3D preview off` to return to the regular 2D view.
++
++## Current limitations
++
++This is a renderer proof of concept, not yet a 3D game-authoring system. There are no 3D programming bricks, persisted 3D objects, model import, camera-control bricks, or 3D physics at this stage. The next milestone is to introduce a small 3D scene model and connect it to Catrobat's brick/action pipeline without changing existing 2D project behaviour.
